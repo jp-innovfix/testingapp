@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bingo</title>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    background: #1a1a2e;
+    color: #eee;
+    margin: 0;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+  }
+  h1 { margin: 0 0 8px; letter-spacing: 4px; }
+  .status { margin-bottom: 16px; font-size: 18px; }
+  .called {
+    margin: 8px 0 20px;
+    max-width: 600px;
+    min-height: 28px;
+    text-align: center;
+    color: #aaa;
+    font-size: 14px;
+  }
+  .current {
+    font-size: 48px;
+    font-weight: bold;
+    color: #ffd166;
+    margin: 4px 0 12px;
+    min-height: 60px;
+  }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(5, 64px);
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+  .header {
+    background: #ef476f;
+    color: white;
+    font-weight: bold;
+    font-size: 24px;
+  }
+  .cell {
+    width: 64px;
+    height: 64px;
+    background: #16213e;
+    border: 2px solid #0f3460;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.1s, background 0.2s;
+  }
+  .cell:hover { transform: scale(1.05); }
+  .cell.marked {
+    background: #06d6a0;
+    color: #1a1a2e;
+    font-weight: bold;
+  }
+  .cell.free {
+    background: #ffd166;
+    color: #1a1a2e;
+    font-weight: bold;
+    cursor: default;
+  }
+  button {
+    background: #ef476f;
+    color: white;
+    border: none;
+    padding: 12px 24px;
+    font-size: 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin: 0 6px;
+  }
+  button:hover { background: #d63d61; }
+  button:disabled { background: #555; cursor: not-allowed; }
+  .win { color: #06d6a0; font-size: 24px; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h1>BINGO</h1>
+  <div class="status" id="status">Press "Call Number" to start.</div>
+  <div class="current" id="current"></div>
+  <div class="board" id="board"></div>
+  <div>
+    <button id="callBtn">Call Number</button>
+    <button id="resetBtn">New Game</button>
+  </div>
+  <div class="called" id="calledList"></div>
+
+<script>
+const LETTERS = ['B', 'I', 'N', 'G', 'O'];
+const RANGES = { B: [1, 15], I: [16, 30], N: [31, 45], G: [46, 60], O: [61, 75] };
+
+let board = [];      // 5x5 grid of numbers (center is 'FREE')
+let marked = [];     // 5x5 grid of booleans
+let calledSet = new Set();
+let callOrder = [];
+let pool = [];       // remaining numbers to call
+let won = false;
+
+const boardEl = document.getElementById('board');
+const statusEl = document.getElementById('status');
+const currentEl = document.getElementById('current');
+const calledEl = document.getElementById('calledList');
+const callBtn = document.getElementById('callBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+function pickColumn(letter) {
+  const [lo, hi] = RANGES[letter];
+  const nums = [];
+  for (let i = lo; i <= hi; i++) nums.push(i);
+  nums.sort(() => Math.random() - 0.5);
+  return nums.slice(0, 5);
+}
+
+function newGame() {
+  board = LETTERS.map(pickColumn);
+  marked = LETTERS.map(() => [false, false, false, false, false]);
+  marked[2][2] = true;          // center FREE space
+  calledSet = new Set();
+  callOrder = [];
+  pool = [];
+  for (let n = 1; n <= 75; n++) pool.push(n);
+  pool.sort(() => Math.random() - 0.5);
+  won = false;
+  currentEl.textContent = '';
+  statusEl.textContent = 'Press "Call Number" to start.';
+  callBtn.disabled = false;
+  render();
+  updateCalledList();
+}
+
+function render() {
+  boardEl.innerHTML = '';
+  // header row
+  LETTERS.forEach(L => {
+    const h = document.createElement('div');
+    h.className = 'cell header';
+    h.textContent = L;
+    boardEl.appendChild(h);
+  });
+  // 5 rows of 5
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 5; col++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      const isFree = (row === 2 && col === 2);
+      if (isFree) {
+        cell.textContent = 'FREE';
+        cell.classList.add('free', 'marked');
+      } else {
+        const num = board[col][row];
+        cell.textContent = num;
+        if (marked[col][row]) cell.classList.add('marked');
+        cell.addEventListener('click', () => toggleCell(col, row, num));
+      }
+      boardEl.appendChild(cell);
+    }
+  }
+}
+
+function toggleCell(col, row, num) {
+  if (won) return;
+  if (!calledSet.has(num)) {
+    statusEl.textContent = `${num} hasn't been called yet!`;
+    return;
+  }
+  marked[col][row] = !marked[col][row];
+  render();
+  checkWin();
+}
+
+function letterFor(num) {
+  if (num <= 15) return 'B';
+  if (num <= 30) return 'I';
+  if (num <= 45) return 'N';
+  if (num <= 60) return 'G';
+  return 'O';
+}
+
+function callNumber() {
+  if (won || pool.length === 0) return;
+  const n = pool.pop();
+  calledSet.add(n);
+  callOrder.push(n);
+  currentEl.textContent = `${letterFor(n)}-${n}`;
+  statusEl.textContent = `Click matching numbers on your card.`;
+  updateCalledList();
+  if (pool.length === 0) callBtn.disabled = true;
+}
+
+function updateCalledList() {
+  if (callOrder.length === 0) {
+    calledEl.textContent = '';
+    return;
+  }
+  calledEl.textContent = 'Called: ' + callOrder
+    .map(n => `${letterFor(n)}-${n}`).join(', ');
+}
+
+function checkWin() {
+  // rows
+  for (let r = 0; r < 5; r++) {
+    if ([0,1,2,3,4].every(c => marked[c][r])) return declareWin();
+  }
+  // cols
+  for (let c = 0; c < 5; c++) {
+    if ([0,1,2,3,4].every(r => marked[c][r])) return declareWin();
+  }
+  // diagonals
+  if ([0,1,2,3,4].every(i => marked[i][i])) return declareWin();
+  if ([0,1,2,3,4].every(i => marked[i][4 - i])) return declareWin();
+}
+
+function declareWin() {
+  won = true;
+  statusEl.innerHTML = '<span class="win">BINGO! You win!</span>';
+  callBtn.disabled = true;
+}
+
+callBtn.addEventListener('click', callNumber);
+resetBtn.addEventListener('click', newGame);
+
+newGame();
+</script>
+</body>
+</html>
